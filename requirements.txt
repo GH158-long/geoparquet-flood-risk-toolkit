@@ -1,0 +1,18 @@
+# Core data stack
+numpy>=1.24
+pandas>=2.0
+pyarrow>=14.0
+polars>=0.20
+
+# GUI
+customtkinter>=5.2
+
+# Optional: memory-usage monitoring in the EAD calculator
+psutil>=5.9
+
+# NOTE:
+# geoparquet_converter.py additionally requires GDAL/OGR (>= 3.6 for Arrow streaming).
+# GDAL is best installed via conda, e.g.:
+#     conda install -c conda-forge "gdal>=3.6"
+# Tkinter ships with most Python installs; on Debian/Ubuntu run:
+#     sudo apt install python3-tk
