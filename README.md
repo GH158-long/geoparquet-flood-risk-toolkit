@@ -1,84 +1,84 @@
 # GeoParquet Flood Risk Toolkit
 
-面向**大规模地理空间洪水风险分析**的三件套 Python 桌面工具。整套工具围绕 Apache Parquet 列式存储格式构建，可在普通工作站上处理 **数十 GB、上亿行** 的栅格/矢量提取数据，覆盖从「GIS 数据格式转换」→「字段计算与数据整理」→「期望年损失（EAD）与综合风险指数计算」的完整工作流。
+A set of three GUI-based Python tools for **large-scale geospatial flood-risk analysis**. The toolkit is built around the Apache Parquet columnar format, letting you process **datasets of tens of GB and hundreds of millions of rows** on an ordinary workstation. Together the tools cover the full workflow: **GIS format conversion → field calculation and data preparation → Expected Annual Damage (EAD) and composite risk-index computation.**
 
-所有工具均带有图形界面（GUI），无需编写代码即可使用；同时内部计算引擎以模块化方式实现，便于二次开发。
-
----
-
-## 目录
-
-- [工具总览](#工具总览)
-- [典型工作流](#典型工作流)
-- [安装](#安装)
-- [工具一：GeoParquet Converter（GDB ⇄ Parquet 转换器）](#工具一geoparquet-convertergdb--parquet-转换器)
-- [工具二：Parquet Field Calculator（Parquet 字段计算器）](#工具二parquet-field-calculatorparquet-字段计算器)
-- [工具三：Flood EAD Calculator（洪水 EAD 与风险指数计算器）](#工具三flood-ead-calculator洪水-ead-与风险指数计算器)
-  - [EAD 计算方法详解](#ead-计算方法详解)
-  - [计算算例（手算逐步推演）](#计算算例手算逐步推演)
-  - [综合风险指数算例](#综合风险指数算例)
-  - [输入 / 输出数据格式](#输入--输出数据格式)
-- [常见问题与注意事项](#常见问题与注意事项)
-- [参考文献](#参考文献)
-- [许可证](#许可证)
+Every tool ships with a graphical interface (GUI), so no coding is required to use them. At the same time, the calculation engines are written in a modular way to make reuse and extension straightforward.
 
 ---
 
-## 工具总览
+## Table of Contents
 
-| 程序文件 | 名称 | 作用 | 核心依赖 |
+- [Tools at a Glance](#tools-at-a-glance)
+- [Typical Workflow](#typical-workflow)
+- [Installation](#installation)
+- [Tool 1 — GeoParquet Converter (GDB ⇄ Parquet)](#tool-1--geoparquet-converter-gdb--parquet)
+- [Tool 2 — Parquet Field Calculator](#tool-2--parquet-field-calculator)
+- [Tool 3 — Flood EAD Calculator](#tool-3--flood-ead-calculator)
+  - [The EAD Methodology](#the-ead-methodology)
+  - [Worked Example (step-by-step hand calculation)](#worked-example-step-by-step-hand-calculation)
+  - [Composite Risk Index Example](#composite-risk-index-example)
+  - [Input / Output Data Format](#input--output-data-format)
+- [Notes & Caveats](#notes--caveats)
+- [References](#references)
+- [License](#license)
+
+---
+
+## Tools at a Glance
+
+| File | Name | Purpose | Core dependencies |
 |---|---|---|---|
-| `geoparquet_converter.py` | GeoParquet Converter | ESRI Geodatabase（`.gdb`）与 Apache Parquet 之间的**双向转换** | GDAL/OGR、PyArrow |
-| `parquet_field_calculator.py` | Parquet Field Calculator | 对 Parquet 文件进行**字段计算、增删、改名、重排**，类似 ArcGIS「字段计算器」但面向超大数据 | Polars、PyArrow |
-| `flood_ead_calculator.py` | Flood EAD Calculator | 由多重现期水深计算**期望年损失（EAD）** 与**综合洪水风险指数** | NumPy、Pandas、PyArrow |
+| `geoparquet_converter.py` | GeoParquet Converter | **Bidirectional conversion** between ESRI Geodatabase (`.gdb`) and Apache Parquet | GDAL/OGR, PyArrow |
+| `parquet_field_calculator.py` | Parquet Field Calculator | **Field calculation, add/delete/rename/reorder** on Parquet files — like the ArcGIS Field Calculator, but for very large data | Polars, PyArrow |
+| `flood_ead_calculator.py` | Flood EAD Calculator | Compute **Expected Annual Damage (EAD)** and a **composite flood risk index** from multi-return-period water depths | NumPy, Pandas, PyArrow |
 
-三者相互独立，可单独运行；但设计上构成一条连贯的数据处理管线。
+The three tools are independent and can be run on their own, but by design they form a coherent processing pipeline.
 
 ---
 
-## 典型工作流
+## Typical Workflow
 
 ```
  ┌──────────────────────┐    ┌───────────────────────────┐    ┌──────────────────────────┐
- │  ① GeoParquet         │    │  ② Parquet Field           │    │  ③ Flood EAD             │
- │     Converter         │ →  │     Calculator             │ →  │     Calculator           │
+ │  (1) GeoParquet       │    │  (2) Parquet Field         │    │  (3) Flood EAD           │
+ │      Converter        │ →  │      Calculator            │ →  │      Calculator          │
  │                       │    │                            │    │                          │
- │  .gdb  →  .parquet    │    │  归一化水深 / 计算暴露度    │    │  EAD + 综合风险指数       │
- │  (把 GIS 数据导出为    │    │  / 暴露度·脆弱性字段        │    │  写回 .parquet            │
- │   列式格式)           │    │   等派生字段                │    │                          │
+ │  .gdb  →  .parquet    │    │  normalize depths /        │    │  EAD + composite risk    │
+ │  (export GIS data to  │    │  build exposure &          │    │  index, written back     │
+ │   columnar format)    │    │  vulnerability fields      │    │  to .parquet             │
  └──────────────────────┘    └───────────────────────────┘    └──────────────────────────┘
                                                                           │
                                                                           ▼
                                                               ┌──────────────────────────┐
-                                                              │  ① GeoParquet Converter   │
-                                                              │     .parquet  →  .gdb     │
-                                                              │  (导回 GIS 做制图/分析)    │
+                                                              │  (1) GeoParquet Converter │
+                                                              │      .parquet  →  .gdb    │
+                                                              │  (back to GIS for mapping)│
                                                               └──────────────────────────┘
 ```
 
-1. **转换**：用 *GeoParquet Converter* 把 ArcGIS 中经栅格分区提取得到的图层从 `.gdb` 导出为 `.parquet`，获得高压缩、可流式读取的列式数据。
-2. **整理**：用 *Parquet Field Calculator* 对原始水深字段做**归一化（缩放到 0–1）**、构造暴露度（Exposure）、脆弱性（Vulnerability）等派生字段。
-3. **计算**：用 *Flood EAD Calculator* 选择各重现期对应的（已归一化的）水深列，计算 `Hazard_Index_EAD` 与 `Risk_Index`，并写出新的 `.parquet`。
-4. **回写（可选）**：再用 *GeoParquet Converter* 把结果 `.parquet` 转回 `.gdb`，在 GIS 中出图。
+1. **Convert** — Use *GeoParquet Converter* to export layers (e.g. obtained from raster zonal extraction in ArcGIS) from `.gdb` to `.parquet`, giving you highly compressed, stream-readable columnar data.
+2. **Prepare** — Use *Parquet Field Calculator* to **normalize** the raw water-depth fields (scale to 0–1) and to construct derived fields such as Exposure and Vulnerability.
+3. **Compute** — Use *Flood EAD Calculator* to map each (normalized) water-depth column to its return period and compute `Hazard_Index_EAD` and `Risk_Index`, writing a new `.parquet`.
+4. **Convert back (optional)** — Use *GeoParquet Converter* again to turn the result `.parquet` back into a `.gdb` for cartography in GIS.
 
 ---
 
-## 安装
+## Installation
 
-### 环境要求
+### Requirements
 
 - **Python ≥ 3.9**
-- 操作系统：Windows / macOS / Linux（GUI 基于 Tkinter / CustomTkinter，需有图形显示环境）
+- OS: Windows / macOS / Linux (the GUI is based on Tkinter / CustomTkinter and needs a graphical environment)
 
-### 依赖安装
+### Installing dependencies
 
-大部分依赖可直接用 pip 安装：
+Most dependencies install directly with pip:
 
 ```bash
 pip install -r requirements.txt
 ```
 
-`requirements.txt` 内容：
+Contents of `requirements.txt`:
 
 ```text
 numpy>=1.24
@@ -86,20 +86,20 @@ pandas>=2.0
 pyarrow>=14.0
 polars>=0.20
 customtkinter>=5.2
-psutil>=5.9          # 可选：用于内存占用监控
+psutil>=5.9          # optional: memory-usage monitoring
 ```
 
-**关于 GDAL（仅工具一需要）**：`geoparquet_converter.py` 依赖 GDAL/OGR，且需 **GDAL ≥ 3.6** 才能启用 Arrow 高速流式读取。GDAL 通过 pip 安装常因缺少系统库而失败，**推荐使用 conda 安装**：
+**About GDAL (Tool 1 only)** — `geoparquet_converter.py` depends on GDAL/OGR, and needs **GDAL ≥ 3.6** to enable fast Arrow-based streaming. Installing GDAL via pip often fails because of missing system libraries, so **conda is recommended**:
 
 ```bash
 conda install -c conda-forge "gdal>=3.6" pyarrow numpy
 ```
 
-> Linux 上若提示缺少 `tkinter`，请安装系统包，例如 Debian/Ubuntu：`sudo apt install python3-tk`。
+> On Linux, if `tkinter` is missing, install the system package, e.g. on Debian/Ubuntu: `sudo apt install python3-tk`.
 
-### 运行
+### Running
 
-每个工具都是独立的 GUI 程序，直接运行即可：
+Each tool is a standalone GUI program — just run it:
 
 ```bash
 python geoparquet_converter.py
@@ -109,25 +109,25 @@ python flood_ead_calculator.py
 
 ---
 
-## 工具一：GeoParquet Converter（GDB ⇄ Parquet 转换器）
+## Tool 1 — GeoParquet Converter (GDB ⇄ Parquet)
 
-在 **ESRI File Geodatabase（`.gdb`）** 与 **Apache Parquet** 之间双向转换的图形工具。
+A graphical tool for bidirectional conversion between **ESRI File Geodatabase (`.gdb`)** and **Apache Parquet**.
 
-### 主要功能
+### Features
 
-- **GDB → Parquet**：把要素图层的全部属性字段导出为 Parquet。
-- **Parquet → GDB**：把含坐标列（如 `x`/`y` 或 `lon`/`lat`）的 Parquet 还原为 GDB 点要素图层，支持指定投影（EPSG）。
-- **超大数据流式处理**：基于 GDAL 的 Arrow 数据流（`GetArrowStreamAsNumPy`）分批读取，内存占用可控。
-- **转换前字段审计（Field Audit）**：转换前先完整列出所有属性字段及其类型映射（OGR 类型 → Arrow 类型），确保**包括栅格分批提取得到的字段在内的所有字段都被捕获**，几何/系统字段则明确列为「跳过」。
-- **转换后字段校验（Verification）**：转换完成后比对「预期字段集合」与「实际写入 Parquet 的字段集合」，任何缺失或多余字段都会清晰报告。
-- **实时进度监控**：滑动窗口实时速度、平均速度、已用时间、预计剩余时间（ETA）。
-- **Parquet 文件速览**：可直接读取并汇总任意 Parquet 文件的字段、行数、格式版本等元信息。
+- **GDB → Parquet**: export all attribute fields of a feature layer to Parquet.
+- **Parquet → GDB**: rebuild a Parquet file that contains coordinate columns (e.g. `x`/`y` or `lon`/`lat`) into a GDB point feature layer, with a configurable projection (EPSG).
+- **Streaming for very large data**: reads in batches via GDAL's Arrow data stream (`GetArrowStreamAsNumPy`), keeping memory usage in check.
+- **Pre-conversion field audit**: before conversion, lists every attribute field and its type mapping (OGR type → Arrow type), ensuring that **all fields are captured — including fields produced by raster zonal extraction batches** — while geometry/system fields are explicitly listed as "skipped".
+- **Post-conversion verification**: after conversion, compares the *expected* field set against the field set *actually written* to the Parquet file, clearly reporting any missing or extra fields.
+- **Real-time progress monitoring**: sliding-window instantaneous speed, average speed, elapsed time, and estimated time remaining (ETA).
+- **Parquet quick-look**: read and summarize the fields, row count, format version, and other metadata of any Parquet file.
 
-### 类型映射
+### Type mapping
 
-OGR 字段类型按下表映射为 Arrow/Parquet 类型（列表类型、日期时间等统一转为字符串以保证稳健）：
+OGR field types are mapped to Arrow/Parquet types per the table below (list types, dates/times, etc. are converted to strings for robustness):
 
-| OGR 类型 | Arrow 类型 |
+| OGR type | Arrow type |
 |---|---|
 | Integer | int32 |
 | Integer64 | int64 |
@@ -135,223 +135,223 @@ OGR 字段类型按下表映射为 Arrow/Parquet 类型（列表类型、日期�
 | String / WideString | string |
 | Binary | binary |
 | Date / Time / DateTime | string |
-| 各类 List 类型 | string |
+| All list types | string |
 
-### 使用步骤（GDB → Parquet）
+### Steps (GDB → Parquet)
 
-1. 选择输入 `.gdb` 文件夹；
-2. 选择要转换的图层（程序自动列出所有图层）；
-3. 指定输出 `.parquet` 路径；
-4. 点击「开始转换」，先看字段审计报告，再等待转换完成后的字段校验结果。
+1. Select the input `.gdb` folder;
+2. Select the layer to convert (the program lists all layers automatically);
+3. Specify the output `.parquet` path;
+4. Click "Start" — review the field-audit report first, then wait for the post-conversion verification result.
 
 ---
 
-## 工具二：Parquet Field Calculator（Parquet 字段计算器）
+## Tool 2 — Parquet Field Calculator
 
-面向超大 Parquet 文件的「字段计算器」，相当于 GIS 中的字段计算器，但底层使用 **Polars 惰性计算（LazyFrame）**，可在不爆内存的前提下对上亿行数据做表达式运算。
+A "field calculator" for very large Parquet files. It is comparable to the field calculator in GIS software, but uses **Polars lazy evaluation (LazyFrame)** under the hood, so it can apply expressions to hundreds of millions of rows without exhausting memory.
 
-### 主要功能
+### Features
 
-- **字段分析**：加载文件后自动列出所有字段、类型、样例值，并标记数值/文本字段。
-- **表达式计算**：用 `[字段名]` 引用列，支持四则运算、幂运算与常用数学函数，计算结果写入新字段。
-- **字段管理**：新增、删除、重命名、拖拽重排字段。
-- **预览**：随时预览前若干行结果。
-- **高压缩输出**：使用 `zstd`（level 3）压缩流式写出（`sink_parquet`），适合超大文件。
+- **Field analysis**: after loading a file, automatically lists every field, its type, and sample values, flagging numeric vs. text fields.
+- **Expression calculation**: reference columns with `[field_name]`; supports arithmetic, exponentiation, and common math functions, writing the result into a new field.
+- **Field management**: add, delete, rename, and drag-to-reorder fields.
+- **Preview**: preview the first N rows of the result at any time.
+- **High-compression output**: streams the result out with `zstd` (level 3) compression (`sink_parquet`), suitable for very large files.
 
-### 表达式语法
+### Expression syntax
 
-| 语法元素 | 写法 | 说明 |
+| Element | Syntax | Notes |
 |---|---|---|
-| 引用字段 | `[depth_100yr]` | 用方括号包住字段名 |
-| 运算符 | `+  -  *  /  ^` | `^` 自动转为幂运算 |
-| 数学函数 | `abs, sqrt, log, ln, log10, exp, sin, cos, tan, ceil, floor, round, sign` | 不区分大小写 |
-| 双参函数 | `min(a, b)`、`max(a, b)` | 逐元素取最小/最大 |
+| Field reference | `[depth_100yr]` | Wrap the field name in square brackets |
+| Operators | `+  -  *  /  ^` | `^` is automatically turned into exponentiation |
+| Math functions | `abs, sqrt, log, ln, log10, exp, sin, cos, tan, ceil, floor, round, sign` | Case-insensitive |
+| Two-argument functions | `min(a, b)`, `max(a, b)` | Element-wise min/max |
 
-**示例：把原始水深（米）归一化到 0–1**，假设饱和深度取 5 米：
+**Example — normalize raw water depth (in metres) to 0–1**, assuming a saturation depth of 5 m:
 
 ```text
 min([depth_100yr] / 5.0, 1.0)
 ```
 
-**示例：构造一个对数缩放的暴露度字段**：
+**Example — build a log-scaled exposure field**:
 
 ```text
 log10([population] + 1) / 6.0
 ```
 
-> 这一步常用于在进入工具三之前，把各重现期的原始水深列**统一缩放到 [0, 1]**——这是 EAD 计算的前提（详见下文）。
+> This step is commonly used before moving on to Tool 3, to **scale all per-return-period raw depth columns to [0, 1]** — which is a prerequisite of the EAD calculation (see below).
 
-### 内部计算引擎说明
+### Engine notes
 
-表达式先被翻译为 Polars 表达式再执行（例如 `[a] + sqrt([b])` → `pl.col("a") + pl.col("b").sqrt()`）。校验阶段会检查括号/方括号配对以及字段名是否存在。
+Expressions are first translated into Polars expressions and then executed (for example, `[a] + sqrt([b])` → `pl.col("a") + pl.col("b").sqrt()`). The validation step checks that parentheses/brackets are balanced and that referenced field names exist.
 
 ---
 
-## 工具三：Flood EAD Calculator（洪水 EAD 与风险指数计算器）
+## Tool 3 — Flood EAD Calculator
 
-本工具是整套工具的**分析核心**：从「不同重现期的归一化水深」出发，计算每个空间单元（栅格/要素）的：
+This tool is the **analytical core** of the toolkit. Starting from "normalized water depths at different return periods," it computes, for each spatial unit (grid cell / feature):
 
-1. **期望年损失指数 `Hazard_Index_EAD`**（Expected Annual Damage，0–1）；
-2. **综合洪水风险指数 `Risk_Index`**（0–1），由危险性、暴露度、脆弱性合成。
+1. an **Expected Annual Damage index `Hazard_Index_EAD`** (0–1);
+2. a **composite flood risk index `Risk_Index`** (0–1), synthesized from hazard, exposure, and vulnerability.
 
-并以**分块（chunked）流式处理**支持 30–40 GB 级别的超大数据集；用户通过 GUI 把文件中的列**手动映射**到对应的重现期，避免对列名做硬编码假设。
+It uses **chunked streaming processing** to support very large datasets in the 30–40 GB range. Through the GUI, the user **manually maps** the file's columns to their return periods, avoiding any hard-coded assumptions about column names.
 
-### EAD 计算方法详解
+### The EAD Methodology
 
-**期望年损失（EAD）** 的本质是：把「不同发生概率下的损失/危险强度」按发生概率积分，得到「平均每年的期望损失」。这是国际洪水风险评估中的标准做法（见[参考文献](#参考文献)）。
+**Expected Annual Damage (EAD)** is, in essence, the integral of "loss/hazard intensity under different probabilities of occurrence" over probability — giving the "expected loss averaged per year." This is the standard approach in international flood-risk assessment (see [References](#references)).
 
-#### 1. 从重现期到年超越概率（AEP）
+#### 1. From return period to annual exceedance probability (AEP)
 
-对每个重现期 $T_i$（单位：年），其**年超越概率（Annual Exceedance Probability, AEP）** 为：
+For each return period $T_i$ (in years), the **Annual Exceedance Probability (AEP)** is:
 
 $$p_i = \frac{1}{T_i}$$
 
-例如 100 年一遇事件，$p = 1/100 = 0.01$，即每年有 1% 的概率发生不低于该量级的洪水。
+For example, a 100-year event has $p = 1/100 = 0.01$ — a 1% probability each year of a flood at least that severe.
 
-#### 2. 危险强度曲线 $H(p)$
+#### 2. The hazard-intensity curve $H(p)$
 
-设 $H_i$ 为第 $i$ 个重现期对应的**归一化水深**（取值范围 **[0, 1]**）。把这些点按概率从小到大排列，就得到一条「概率—危险强度」曲线 $H(p)$。
+Let $H_i$ be the **normalized water depth** for the $i$-th return period, with values in **[0, 1]**. Arranging these points by ascending probability gives a "probability–hazard intensity" curve $H(p)$.
 
-> ⚠️ **关键前提**：本模型把输入水深视为**已归一化的危险强度（0–1）**，而非原始米数。请在进入本工具前，先用[工具二](#工具二parquet-field-calculatorparquet-字段计算器)把各重现期水深缩放到 [0, 1]。归一化常数经代码验证为 `ead_max = 1.0`，因此最终 EAD 天然落在 [0, 1] 区间。
+> ⚠️ **Key prerequisite**: this model treats the input depths as **already-normalized hazard intensities (0–1)**, not raw metres. Before using this tool, scale each per-return-period depth to [0, 1] with [Tool 2](#tool-2--parquet-field-calculator). The normalization constant has been verified in code to be `ead_max = 1.0`, so the resulting EAD naturally falls within [0, 1].
 
-#### 3. 边界延拓
+#### 3. Boundary extension
 
-为了在完整的概率区间 $[0, 1]$ 上积分，曲线两端做**平直延拓**：
+To integrate over the full probability interval $[0, 1]$, both ends of the curve are **extended flat**:
 
-- 在 $p = 0$（即 $T \to \infty$，极端罕见事件）处，危险强度取**最长重现期**的值；
-- 在 $p = 1$（即 $T = 1$，每年都发生）处，危险强度取**最短重现期**的值。
+- at $p = 0$ (i.e. $T \to \infty$, the rarest extreme event), the hazard intensity takes the value of the **longest** return period;
+- at $p = 1$ (i.e. $T = 1$, an event every year), the hazard intensity takes the value of the **shortest** return period.
 
-于是概率轴扩展为 $p_{\text{ext}} = [\,0,\ p_1,\ p_2,\ \dots,\ p_n,\ 1\,]$。
+The probability axis is thus extended to $p_{\text{ext}} = [\,0,\ p_1,\ p_2,\ \dots,\ p_n,\ 1\,]$.
 
-#### 4. 梯形积分
+#### 4. Trapezoidal integration
 
-用**梯形法则**对 $H(p)$ 在 $[0, 1]$ 上积分，得到 EAD：
+EAD is obtained by integrating $H(p)$ over $[0, 1]$ with the **trapezoidal rule**:
 
 $$\text{EAD} = \int_0^1 H(p)\,\mathrm{d}p \;\approx\; \sum_{k} \frac{H_k + H_{k+1}}{2}\,\big(p_{k+1} - p_k\big)$$
 
-由于概率轴跨度为 1、危险强度在 [0, 1]，所得 EAD 即为归一化的 `Hazard_Index_EAD`，最后裁剪到 [0, 1]。
+Because the probability axis spans 1 and the hazard intensity lies in [0, 1], the resulting EAD is the normalized `Hazard_Index_EAD`, finally clipped to [0, 1].
 
 ---
 
-### 计算算例（手算逐步推演）
+### Worked Example (step-by-step hand calculation)
 
-下面用一个**最小算例**完整走一遍。以下数字均由本仓库 EAD 计算引擎实际运行验证，可一字不差地复现。
+Below is a complete walk-through using a **minimal example**. All the numbers were verified by actually running this repository's EAD engine and can be reproduced exactly.
 
-**已知条件**
+**Given**
 
-- 重现期 $T = [10,\ 50,\ 100]$ 年；
-- 某栅格单元的归一化水深（按 $T$ 的列顺序填入）：
+- Return periods $T = [10,\ 50,\ 100]$ years;
+- The normalized water depths of one grid cell (entered in the column order of $T$):
 
-| 重现期 $T$ | 10 年 | 50 年 | 100 年 |
+| Return period $T$ | 10 yr | 50 yr | 100 yr |
 |---|---|---|---|
-| 归一化水深 $H$ | 0.2 | 0.5 | 0.8 |
+| Normalized depth $H$ | 0.2 | 0.5 | 0.8 |
 
-（符合物理直觉：越罕见的事件水越深。）
+(Consistent with physical intuition: the rarer the event, the deeper the water.)
 
-**第 1 步：转为年超越概率并按概率升序排列**
+**Step 1 — convert to AEP and sort by ascending probability**
 
-$p = 1/T = [0.1,\ 0.02,\ 0.01]$，升序排列后：
+$p = 1/T = [0.1,\ 0.02,\ 0.01]$; sorted ascending:
 
 | AEP $p$ | 0.01 | 0.02 | 0.10 |
 |---|---|---|---|
-| 重现期 $T$ | 100 | 50 | 10 |
-| 水深 $H$ | 0.8 | 0.5 | 0.2 |
+| Return period $T$ | 100 | 50 | 10 |
+| Depth $H$ | 0.8 | 0.5 | 0.2 |
 
-**第 2 步：两端平直延拓到 $p=0$ 和 $p=1$**
+**Step 2 — extend flat to $p=0$ and $p=1$**
 
 $$p_{\text{ext}} = [\,0,\ 0.01,\ 0.02,\ 0.10,\ 1.00\,]$$
 $$H_{\text{ext}} = [\,0.8,\ 0.8,\ 0.5,\ 0.2,\ 0.2\,]$$
 
-（左端补 0.8 = 最长重现期水深；右端补 0.2 = 最短重现期水深。）
+(Left end padded with 0.8 = the longest-return-period depth; right end padded with 0.2 = the shortest-return-period depth.)
 
-**第 3 步：逐段梯形求和**
+**Step 3 — segment-by-segment trapezoidal sum**
 
-| 区段 | $p$ 区间 | $\Delta p$ | $H_{\text{左}}$ | $H_{\text{右}}$ | 平均 $\bar H$ | 面积 $\bar H \cdot \Delta p$ |
+| Segment | $p$ interval | $\Delta p$ | $H_{\text{left}}$ | $H_{\text{right}}$ | mean $\bar H$ | area $\bar H \cdot \Delta p$ |
 |---|---|---|---|---|---|---|
 | 1 | 0 → 0.01 | 0.01 | 0.8 | 0.8 | 0.80 | 0.0080 |
 | 2 | 0.01 → 0.02 | 0.01 | 0.8 | 0.5 | 0.65 | 0.0065 |
 | 3 | 0.02 → 0.10 | 0.08 | 0.5 | 0.2 | 0.35 | 0.0280 |
 | 4 | 0.10 → 1.00 | 0.90 | 0.2 | 0.2 | 0.20 | 0.1800 |
-| **合计** | | | | | | **0.2225** |
+| **Total** | | | | | | **0.2225** |
 
 $$\boxed{\ \text{EAD} = \texttt{Hazard\_Index\_EAD} = 0.2225\ }$$
 
-**一个重要洞见**：第 4 段（$p$ 从 0.10 到 1.00）贡献了 $0.18 / 0.2225 \approx 81\%$ 的 EAD。也就是说，**高频次的浅水淹没主导了期望年损失**——这正是 EAD 区别于「只看百年一遇极端事件」的价值所在：罕见的深水事件虽然单次损失大，但因为概率极低，对「年均期望」的贡献反而不如频繁发生的中小事件。
+**An important insight**: segment 4 (from $p = 0.10$ to $p = 1.00$) contributes $0.18 / 0.2225 \approx 81\%$ of the EAD. In other words, **frequent, shallow inundation dominates the expected annual damage** — and this is precisely the value of EAD over "looking only at the 100-year extreme event": although a rare deep-water event causes a large single loss, its very low probability means it contributes less to the *annual expectation* than the more frequent small-to-medium events.
 
 ---
 
-### 综合风险指数算例
+### Composite Risk Index Example
 
-危险性算出后，工具进一步合成 **综合洪水风险指数**，采用经典「风险三角」（危险性 × 暴露度 × 脆弱性）的**几何平均**形式：
+Once hazard is computed, the tool further synthesizes a **composite flood risk index** using the classic "risk triangle" (Hazard × Exposure × Vulnerability) in **geometric-mean** form:
 
 $$\text{Risk} = \big(\,\text{Hazard} \times \text{Exposure} \times \text{Vulnerability}\,\big)^{1/3}$$
 
-其中三个因子均为 [0, 1] 的归一化指标。几何平均的特性是：**只要任一因子为 0，风险即为 0**（例如无人居住、无资产暴露之处，无论水多深，风险都为 0）。
+where all three factors are normalized indicators in [0, 1]. A property of the geometric mean is that **if any factor is 0, the risk is 0** (for example, a place with no population and no asset exposure has zero risk no matter how deep the water).
 
-**接续上例**，设：
+**Continuing the example above**, let:
 
-- 危险性 Hazard = 上一步的 EAD = 0.2225
-- 暴露度 Exposure = 0.6
-- 脆弱性 Vulnerability = 0.5
+- Hazard = the EAD from the previous step = 0.2225
+- Exposure = 0.6
+- Vulnerability = 0.5
 
-则：
+then:
 
-$$\text{乘积} = 0.2225 \times 0.6 \times 0.5 = 0.066750$$
-$$\boxed{\ \text{Risk\_Index} = 0.066750^{1/3} \approx 0.4056\ }$$
+$$\text{product} = 0.2225 \times 0.6 \times 0.5 = 0.066750$$
+$$\boxed{\ \texttt{Risk\_Index} = 0.066750^{1/3} \approx 0.4056\ }$$
 
 ---
 
-### 进阶算例（默认 7 个重现期）
+### Advanced Example (the default 7 return periods)
 
-工具的默认重现期为 $T = [10, 20, 50, 75, 100, 200, 500]$。下面对比两类典型单元（数字同样经引擎验证）：
+The tool's default return periods are $T = [10, 20, 50, 75, 100, 200, 500]$. The table below contrasts two typical units (numbers again verified by the engine):
 
-| 单元 | 各重现期归一化水深（10→500 年） | EAD |
+| Unit | Normalized depths per return period (10→500 yr) | EAD |
 |---|---|---|
-| A（普遍易涝，水深随罕见度上升） | `0.10, 0.15, 0.25, 0.30, 0.40, 0.55, 0.70` | **0.1109** |
-| B（仅极端事件才淹） | `0.00, 0.00, 0.00, 0.05, 0.10, 0.20, 0.40` | **0.0029** |
+| A (broadly flood-prone, depth rising with rarity) | `0.10, 0.15, 0.25, 0.30, 0.40, 0.55, 0.70` | **0.1109** |
+| B (only extreme events flood) | `0.00, 0.00, 0.00, 0.05, 0.10, 0.20, 0.40` | **0.0029** |
 
-可见：单元 B 在百年、五百年一遇下的水深与单元 A 接近，但因为常遇事件（10–50 年）几乎不淹，其 EAD 仅为 A 的约 1/38。这再次印证「年期望损失由高频事件主导」。
+Note that unit B's depths at the 100- and 500-year events are close to those of unit A, but because frequent events (10–50 yr) barely flood it, its EAD is only about 1/38 of A's. This again confirms that "annual expected damage is dominated by frequent events."
 
 ---
 
-### 输入 / 输出数据格式
+### Input / Output Data Format
 
-**输入 Parquet** 应为「一行一个空间单元（栅格/要素）」的表，至少包含：
+The **input Parquet** should be a table of "one row per spatial unit (grid cell / feature)," containing at least:
 
-- 各重现期对应的**归一化水深列**（[0, 1]），列名任意，在 GUI 中手动映射到重现期；
-- 可选 `Exposure_Index` 列（[0, 1]）——暴露度；
-- 可选 `Vulnerability_Index` 列（[0, 1]）——脆弱性。
+- the **normalized water-depth columns** for each return period (in [0, 1]); column names are arbitrary and are mapped to return periods manually in the GUI;
+- optionally an `Exposure_Index` column (in [0, 1]) — exposure;
+- optionally a `Vulnerability_Index` column (in [0, 1]) — vulnerability.
 
-**输出 Parquet** 在保留原有字段的基础上**新增两列**：
+The **output Parquet** keeps all original fields and **adds two columns**:
 
-| 新增字段 | 类型 | 含义 |
+| New field | Type | Meaning |
 |---|---|---|
-| `Hazard_Index_EAD` | float32 | 期望年损失指数（0–1） |
-| `Risk_Index` | float32 | 综合洪水风险指数（0–1） |
+| `Hazard_Index_EAD` | float32 | Expected annual damage index (0–1) |
+| `Risk_Index` | float32 | Composite flood risk index (0–1) |
 
-### 使用步骤
+### Steps
 
-1. 选择输入 `.parquet` 文件 → 点击「Analyze Input File」分析列；
-2. 在弹出的字段映射对话框中，把文件里的水深列逐一映射到对应重现期（可自由增删重现期行），并指定暴露度、脆弱性列；
-3. 设置输出路径与分块大小（默认每块 50 万行）；
-4. 点击「Validate」校验，再点击开始处理；
-5. 处理完成后得到带 `Hazard_Index_EAD` 与 `Risk_Index` 的新文件。
-
----
-
-## 常见问题与注意事项
-
-- **水深必须先归一化到 [0, 1]**。这是 EAD 工具最容易踩的坑：模型把输入当作归一化危险强度。若直接喂入原始米数，超过 1 的部分会被裁剪，结果失真。请先用工具二完成缩放。
-- **重现期与列的对应顺序**由 GUI 映射决定，不依赖列名硬编码——映射错位会直接导致结果错误，务必核对。
-- **几何平均的「短板效应」**：综合风险指数中任一因子为 0 都会使风险归零，这是有意为之（无暴露即无风险），分析时请注意。
-- **GDAL 安装**：工具一对 GDAL 版本敏感（建议 ≥ 3.6 并用 conda 安装），否则可能退回较慢的逐要素读取或无法启用 Arrow 流。
-- **内存与分块**：处理超大文件时可调小分块大小以降低峰值内存；工具内置可选的内存占用日志（需安装 `psutil`）。
+1. Select the input `.parquet` file → click "Analyze Input File" to analyze the columns;
+2. In the field-mapping dialog that appears, map each water-depth column in the file to its return period (you can freely add/remove return-period rows), and specify the exposure and vulnerability columns;
+3. Set the output path and the chunk size (default 500,000 rows per chunk);
+4. Click "Validate," then start processing;
+5. When processing finishes, you get a new file with `Hazard_Index_EAD` and `Risk_Index`.
 
 ---
 
-## 参考文献
+## Notes & Caveats
 
-EAD 方法学参考（源自计算引擎中标注的文献）：
+- **Depths must be normalized to [0, 1] first.** This is the easiest pitfall with the EAD tool: the model treats inputs as normalized hazard intensities. If you feed in raw metres, anything above 1 will be clipped and the result will be distorted. Do the scaling in Tool 2 first.
+- **The mapping between return periods and columns** is set by the GUI mapping, not by hard-coded column names — a misaligned mapping leads directly to wrong results, so verify it carefully.
+- **The "weakest-link" effect of the geometric mean**: in the composite risk index, any factor being 0 drives the risk to 0. This is intentional (no exposure means no risk), but keep it in mind during analysis.
+- **GDAL installation**: Tool 1 is sensitive to the GDAL version (≥ 3.6 is recommended, installed via conda); otherwise it may fall back to slower feature-by-feature reading or be unable to enable the Arrow stream.
+- **Memory and chunking**: when processing very large files, reduce the chunk size to lower peak memory; the tool includes optional memory-usage logging (requires `psutil`).
+
+---
+
+## References
+
+EAD methodology references (as cited in the calculation engine):
 
 1. Meyer, V., et al. (2009). *Integrated Environmental Assessment and Management*, 5(1), 17–26.
 2. De Moel, H., et al. (2015). *Mitigation and Adaptation Strategies for Global Change*, 20(6), 865–890.
@@ -359,10 +359,10 @@ EAD 方法学参考（源自计算引擎中标注的文献）：
 
 ---
 
-## 许可证
+## License
 
-建议为本项目添加开源许可证（如 MIT）。仓库附带的 `LICENSE` 文件中预留了占位符，请在其中填写你自己的姓名/组织与年份后再发布。
+It is recommended to add an open-source license (such as MIT). The bundled `LICENSE` file contains placeholders — fill in your own name/organization and year before publishing.
 
 ---
 
-*本工具集以图形界面 + 模块化计算引擎的方式发布，既可直接点选使用，也便于在你自己的数据管线中复用其核心算法。*
+*This toolkit is released as a combination of graphical interfaces and modular calculation engines: ready to use by point-and-click, and easy to reuse its core algorithms inside your own data pipelines.*
